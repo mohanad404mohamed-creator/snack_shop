@@ -1,0 +1,701 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>متجر السناكس</title>
+        <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Cairo', 'sans-serif'],
+                    },
+                },
+            }
+        }
+    </script>
+        <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;800&display=swap" rel="stylesheet">
+    <style>
+        /* أنماط أساسية للتطبيق */
+        body {
+            font-family: 'Cairo', sans-serif;
+            background: rgb(203, 235, 255); 
+            min-height: 100vh;
+            /* جعل المحتوى شفافاً في البداية لإخفائه خلف شاشة الترحيب */
+            opacity: 0;
+            transition: opacity 1s ease-in-out; /* إضافة انتقال سلس للظهور */
+        }
+        /* شاشة الترحيب الجديدة */
+        #splash-screen {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #0b0b2e; /* خلفية داكنة للشاشة الترحيبية */
+            color: white;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 9999; /* لضمان ظهورها فوق كل شيء */
+            transition: opacity 0.5s ease-out, visibility 0.5s ease-out;
+            visibility: visible;
+            opacity: 1;
+        }
+
+        .container-shadow {
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+        }
+        .admin-mode {
+            border-top: 5px solid #ef4444; 
+        }
+        .product-card {
+            position: relative;
+            overflow: hidden; 
+        }
+        .black-banner {
+            height: 10px; 
+            background-color: black;
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+        }
+    </style>
+</head>
+<body class="p-4 sm:p-8">
+
+    <div id="splash-screen">
+        <div class="text-center space-y-8">
+            <svg class="w-20 h-20 text-yellow-400 mx-auto animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c1.657 0 3 .895 3 2s-1.343 2-3 2a2 2 0 00-2 2v1m-4-10h12a2 2 0 012 2v10a2 2 0 01-2 2H6a2 2 0 01-2-2V6a2 2 0 012-2z"></path></svg>
+            <h1 class="text-6xl font-extrabold text-white animate-bounce">
+                Welcome Sir
+            </h1>
+            <button
+                id="start-marketing-btn"
+                onclick="startMarketing()"
+                class="px-8 py-4 bg-red-600 text-white text-xl font-bold rounded-full shadow-lg hover:bg-red-700 transition duration-300 transform hover:scale-105"
+            >
+                Start Marketing
+            </button>
+        </div>
+    </div>
+            <div id="app" class="max-w-7xl mx-auto space-y-8">
+            </div>
+
+        <div id="notification-area" class="fixed top-4 left-1/2 transform -translate-x-1/2 z-50"></div>
+    
+        <div id="admin-modal-container"></div>
+
+    <script>
+        // ====================================================================
+        // 1. البيانات والثوابت (Data and Constants)
+        // ====================================================================
+
+        const MOCK_PRODUCTS = [
+            { id: 'p1', name: 'شيبس بالجبنة', price: 5.5, imageUrl: 'https://placehold.co/100x100/fcd34d/78350f?text=Chips' }, 
+            { id: 'p2', name: 'شوكولاتة بالحليب', price: 8.0, imageUrl: 'https://placehold.co/100x100/7c2d12/ffffff?text=Choco' },
+            { id: 'p3', name: 'عصير برتقال', price: 4.25, imageUrl: 'https://placehold.co/100x100/f97316/ffffff?text=Juice' },
+            { id: 'p4', name: 'مكسرات مشكلة', price: 12.0, imageUrl: 'https://placehold.co/100x100/4c4c4c/d1d5db?text=Nuts' },
+        ];
+
+        const MOCK_ORDERS = [
+            { id: 'O-1001', userId: 'user-a', total: 17.50, status: 'Pending', items: [{ name: 'شيبس', quantity: 2 }, { name: 'عصير', quantity: 1 }], time: '10:30' },
+            { id: 'O-1002', userId: 'user-b', total: 8.00, status: 'Accepted', items: [{ name: 'شوكولاتة', quantity: 1 }], time: '09:15' },
+        ];
+        
+        const ADMIN_PASSWORD = 'admin me';
+        
+        // حالة التطبيق العامة
+        let state = {
+            products: MOCK_PRODUCTS,
+            cart: {}, 
+            view: 'shop', // 'shop' or 'cart'
+            isAdminMode: false,
+            mockOrders: MOCK_ORDERS,
+            userId: 'AnonUser-' + Math.random().toString(36).substring(2, 8),
+        };
+
+        // حالة الكابتشا (CAPTCHA)
+        let adminCaptcha = {
+            num1: 0,
+            num2: 0,
+            result: 0,
+            isCaptchaSolved: false
+        };
+
+        // ====================================================================
+        // 2. وظيفة بدء التسويق وإخفاء شاشة الترحيب
+        // ====================================================================
+        function startMarketing() {
+            const splashScreen = document.getElementById('splash-screen');
+            const body = document.body;
+            
+            // 1. إخفاء شاشة الترحيب تدريجياً
+            splashScreen.style.opacity = '0';
+            
+            // 2. بعد انتهاء الانتقال، قم بإزالتها أو إخفائها تماماً
+            setTimeout(() => {
+                splashScreen.style.visibility = 'hidden';
+                splashScreen.style.display = 'none';
+            }, 500); // 500ms هي مدة الانتقال المحددة في CSS
+
+            // 3. إظهار محتوى الـ body تدريجياً
+            body.style.opacity = '1';
+        }
+
+        // ====================================================================
+        // 3. وظائف الواجهة المساعدة (UI Helper Functions)
+        // ====================================================================
+
+        // دالة لعرض رسائل مؤقتة (لا تستخدم alert)
+        function showNotification(text, type = 'success') {
+            const area = document.getElementById('notification-area');
+            const colorClass = type === 'success' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700';
+            
+            const notification = document.createElement('div');
+            notification.className = `p-4 rounded-lg shadow-xl text-center font-semibold transition-opacity duration-300 ${colorClass}`;
+            notification.innerHTML = text;
+            area.appendChild(notification);
+
+            // إزالة الإشعار بعد فترة قصيرة
+            setTimeout(() => {
+                notification.style.opacity = '0';
+                notification.addEventListener('transitionend', () => notification.remove());
+            }, 3000);
+        }
+
+        // ====================================================================
+        // 4. وظائف معالجة حالة التطبيق (State Management) - لم تتغير
+        // ====================================================================
+
+        function updateState(newState) {
+            Object.assign(state, newState);
+            render(); // إعادة رسم الواجهة بعد أي تغيير في الحالة
+        }
+
+        function addToCart(product) {
+            const productId = product.id;
+            const currentQuantity = state.cart[productId] ? state.cart[productId].quantity : 0;
+            
+            updateState({
+                cart: {
+                    ...state.cart,
+                    [productId]: { ...product, quantity: currentQuantity + 1 }
+                }
+            });
+            showNotification(`تم إضافة ${product.name} إلى السلة.`, 'success');
+        }
+
+        function updateCartQuantity(productId, quantity) {
+            let newCart = { ...state.cart };
+            if (quantity <= 0) {
+                delete newCart[productId];
+            } else if (newCart[productId]) {
+                newCart[productId].quantity = quantity;
+            }
+            updateState({ cart: newCart });
+        }
+
+        function placeOrder() {
+            const cartItems = Object.values(state.cart);
+            if (cartItems.length === 0) {
+                showNotification('السلة فارغة!', 'error');
+                return;
+            }
+
+            const total = cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
+
+            // محاكاة عملية الطلب
+            const newOrder = {
+                id: 'O-' + (state.mockOrders.length + 1001),
+                userId: state.userId,
+                total: total,
+                status: 'Pending',
+                items: cartItems.map(item => ({ name: item.name, quantity: item.quantity })),
+                time: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
+            };
+            
+            updateState({
+                mockOrders: [newOrder, ...state.mockOrders], // إضافة الطلب الجديد في البداية
+                cart: {},
+                view: 'shop',
+            });
+            showNotification('✅ تم إرسال طلبك بنجاح للمراجعة!', 'success');
+        }
+
+        function handleAdminLogin(password) {
+            if (password === ADMIN_PASSWORD) {
+                updateState({ 
+                    isAdminMode: true, 
+                    userId: 'ADMIN', // تغيير معرف المستخدم لوضع المدير
+                });
+                showNotification('تم تسجيل الدخول بنجاح كمدير.', 'success');
+                closeAdminModal();
+            } else {
+                return 'كلمة المرور غير صحيحة.'; // إرجاع رسالة خطأ
+            }
+        }
+
+        function handleAdminLogout() {
+            updateState({
+                isAdminMode: false,
+                userId: 'AnonUser-' + Math.random().toString(36).substring(2, 8),
+            });
+            showNotification('تم تسجيل الخروج من لوحة المدير.', 'success');
+        }
+
+        function updateMockOrderStatus(orderId, newStatus) {
+            const newOrders = state.mockOrders.map(order => 
+                order.id === orderId ? { ...order, status: newStatus } : order
+            );
+            updateState({ mockOrders: newOrders });
+            showNotification(`تم تحديث حالة الطلب ${orderId} إلى ${newStatus === 'Accepted' ? 'مقبول' : 'مرفوض'}.`, 'success');
+        }
+
+        // ====================================================================
+        // 5. مكونات العرض (Render Components) - لم تتغير بشكل جوهري
+        // ====================================================================
+
+        // 5.1. البطاقة المنتج
+        function renderProductCard(product) {
+            return `
+                <div class="product-card bg-white rounded-xl container-shadow p-4 flex flex-col items-center text-center transition duration-300 hover:shadow-xl hover:scale-[1.02] border border-gray-100">
+                    <img 
+                        src="${product.imageUrl}" 
+                        alt="${product.name}" 
+                        onerror="this.onerror=null;this.src='https://placehold.co/100x100/aaaaaa/ffffff?text=${product.name.split(' ')[0]}';" 
+                        class="w-24 h-24 rounded-full mb-3 object-cover border-4 border-blue-100" 
+                    />
+                    <h3 class="text-lg font-bold text-gray-800 truncate w-full">${product.name}</h3>
+                    <p class="text-2xl font-extrabold text-green-600 my-2">${product.price.toFixed(2)} ر.س</p>
+                    <button
+                        onclick="addToCart(MOCK_PRODUCTS.find(p => p.id === '${product.id}'))"
+                        class="w-full bg-blue-500 text-white py-2 rounded-lg text-sm font-semibold hover:bg-blue-600 transition duration-200 flex items-center justify-center shadow-md space-x-2 space-x-reverse mb-2"
+                    >
+                        <svg class="w-4 h-4 ml-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z"></path></svg>
+                        أضف للسلة
+                    </button>
+                    <div class="black-banner"></div>
+                </div>
+            `;
+        }
+
+        // 5.2. عرض المتجر
+        function renderShopView() {
+            const productsHtml = state.products.map(renderProductCard).join('');
+            
+            return `
+                <div class="space-y-8">
+                    <h2 class="text-4xl font-extrabold text-gray-800 text-center flex items-center justify-center space-x-3 space-x-reverse">
+                        <svg class="w-8 h-8 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z"></path></svg>
+                        متجر السناكس المميز
+                    </h2>
+                    
+                    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-6">
+                        ${productsHtml}
+                    </div>
+                </div>
+            `;
+        }
+        
+        // 5.3. عرض السلة
+        function renderCartView() {
+            const cartItems = Object.values(state.cart);
+            const cartTotal = cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
+
+            const itemsHtml = cartItems.map(item => `
+                <div class="flex items-center justify-between border-b pb-2">
+                    <div class="flex items-center space-x-3 space-x-reverse">
+                        <img src="${item.imageUrl}" alt="${item.name}" class="w-12 h-12 rounded-lg object-cover" />
+                        <div>
+                            <p class="font-semibold text-gray-800">${item.name}</p>
+                            <p class="text-sm text-gray-500">${item.price.toFixed(2)} ر.س</p>
+                        </div>
+                    </div>
+                    <div class="flex items-center space-x-3 space-x-reverse bg-gray-100 rounded-full p-1">
+                        <button onclick="updateCartQuantity('${item.id}', ${item.quantity - 1})" class="text-red-500 p-1 hover:bg-white rounded-full transition">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 12H4"></path></svg>
+                        </button>
+                        <span class="font-bold text-lg text-gray-800 w-4 text-center">${item.quantity}</span>
+                        <button onclick="updateCartQuantity('${item.id}', ${item.quantity + 1})" class="text-green-500 p-1 hover:bg-white rounded-full transition">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
+                        </button>
+                        <span class="font-mono text-sm text-gray-700 w-12 text-center ml-2">${(item.price * item.quantity).toFixed(2)}</span>
+                    </div>
+                </div>
+            `).join('');
+
+            return `
+                <div class="bg-white p-6 rounded-xl container-shadow space-y-6 max-w-2xl mx-auto border-4 border-dashed border-gray-200">
+                    <h2 class="text-3xl font-bold text-gray-800 border-b pb-3 flex items-center justify-between">
+                        سلة التسوق
+                        <button
+                            onclick="updateState({ view: 'shop' })"
+                            class="text-blue-600 hover:underline text-base inline-flex items-center space-x-1 space-x-reverse"
+                        >
+                            استمرار التسوق
+                        </button>
+                    </h2>
+
+                    ${cartItems.length === 0 ? 
+                        `<p class="text-center text-gray-500 p-8">السلة فارغة. هيا نملؤها ببعض السناكس اللذيذة!</p>`
+                        : 
+                        `<div class="space-y-4">
+                            ${itemsHtml}
+                            
+                            <div class="flex justify-between items-center pt-4 border-t-2 border-dashed border-red-300">
+                                <p class="text-xl font-bold">الإجمالي الكلي:</p>
+                                <p class="text-3xl font-extrabold text-red-600">${cartTotal.toFixed(2)} ر.س</p>
+                            </div>
+                            
+                            <button
+                                onclick="placeOrder()"
+                                class="w-full bg-red-600 text-white py-3 rounded-xl text-xl font-bold hover:bg-red-700 transition shadow-lg flex items-center justify-center space-x-2 space-x-reverse"
+                            >
+                                <svg class="w-6 h-6 ml-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                                إرسال الطلب (محاكاة)
+                            </button>
+                        </div>`
+                    }
+                </div>
+            `;
+        }
+
+        // 5.4. عرض لوحة المدير
+        function renderAdminDashboard() {
+            
+            const ordersHtml = state.mockOrders.map(order => {
+                let statusText, statusClass;
+
+                if (order.status === 'Accepted') {
+                    statusText = 'مقبول';
+                    statusClass = 'bg-green-100 text-green-700';
+                } else if (order.status === 'Rejected') {
+                    statusText = 'مرفوض';
+                    statusClass = 'bg-red-100 text-red-700';
+                } else {
+                    statusText = 'معلق';
+                    statusClass = 'bg-yellow-100 text-yellow-700';
+                }
+                
+                const itemsList = order.items.map(item => 
+                    `<div class="text-xs text-gray-600">${item.name} (x${item.quantity})</div>`
+                ).join('');
+
+                const actions = order.status === 'Pending' ? `
+                    <div class="flex flex-col space-y-2">
+                        <button
+                            onclick="updateMockOrderStatus('${order.id}', 'Accepted')"
+                            class="bg-green-500 text-white px-3 py-1 rounded-lg text-xs font-semibold hover:bg-green-600 transition flex items-center justify-center"
+                        >
+                            <svg class='w-4 h-4 ml-1' fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg> قبول
+                        </button>
+                        <button
+                            onclick="updateMockOrderStatus('${order.id}', 'Rejected')"
+                            class="bg-red-500 text-white px-3 py-1 rounded-lg text-xs font-semibold hover:bg-red-600 transition flex items-center justify-center"
+                        >
+                            <svg class='w-4 h-4 ml-1' fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg> رفض
+                        </button>
+                    </div>
+                ` : '---';
+
+                return `
+                    <tr class="border-b hover:bg-gray-50 text-right">
+                        <td class="p-3 font-mono text-xs text-gray-500 truncate max-w-[8rem] sm:max-w-xs">${order.id}</td>
+                        <td class="p-3 font-semibold">${order.total.toFixed(2)} ر.س</td>
+                        <td class="p-3">
+                            <span class="px-3 py-1 text-xs font-bold rounded-full ${statusClass}">
+                                ${statusText}
+                            </span>
+                        </td>
+                        <td class="p-3 text-sm">${itemsList}</td>
+                        <td class="p-3 text-sm">${order.time}</td>
+                        <td class="p-3 space-y-1">${actions}</td>
+                    </tr>
+                `;
+            }).join('');
+            
+            return `
+                <div class="w-full max-w-7xl mx-auto space-y-6">
+                    <header class="bg-white p-4 rounded-xl container-shadow flex justify-between items-center flex-wrap gap-3 border-b-4 border-red-500 admin-mode">
+                        <div class="flex items-center space-x-4 space-x-reverse">
+                            <h1 class="text-3xl font-extrabold text-red-600 flex items-center">
+                                <svg class="w-8 h-8 ml-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20v-2A3 3 0 008 17m2-3h5m-5 4h5"></path></svg>
+                                لوحة تحكم المدير (محاكاة)
+                            </h1>
+                            <span class="text-xs font-mono p-1 rounded bg-red-200 text-red-800">ADMIN MODE</span>
+                        </div>
+                        <button 
+                            onclick="handleAdminLogout()"
+                            class="px-4 py-2 rounded-lg font-semibold transition text-white bg-gray-700 hover:bg-gray-800 flex items-center space-x-2 space-x-reverse"
+                        >
+                            <svg class="w-5 h-5 ml-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path></svg>
+                            العودة للمتجر
+                        </button>
+                    </header>
+
+                    <main class="bg-white p-6 rounded-xl container-shadow min-h-[60vh] space-y-6">
+                        <h2 class="text-3xl font-bold text-gray-800 text-center border-b pb-2 mb-4">قائمة الطلبات</h2>
+                        
+                        <div class="bg-gray-50 p-4 rounded-xl shadow-md overflow-x-auto">
+                            ${state.mockOrders.length === 0 ? 
+                                `<p class="text-center text-gray-500 p-4">لا توجد طلبات جديدة حالياً.</p>`
+                                : 
+                                `<table class="min-w-full divide-y divide-gray-200">
+                                    <thead class="bg-gray-100 text-right">
+                                        <tr>
+                                            <th class="p-3 text-xs font-medium text-gray-600 uppercase tracking-wider max-w-[8rem] sm:max-w-xs">رقم الطلب</th>
+                                            <th class="p-3 text-xs font-medium text-gray-600 uppercase tracking-wider">الإجمالي</th>
+                                            <th class="p-3 text-xs font-medium text-gray-600 uppercase tracking-wider">الحالة</th>
+                                            <th class="p-3 text-xs font-medium text-gray-600 uppercase tracking-wider">التفاصيل</th>
+                                            <th class="p-3 text-xs font-medium text-gray-600 uppercase tracking-wider">الوقت</th>
+                                            <th class="p-3 text-xs font-medium text-gray-600 uppercase tracking-wider">إجراء</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="bg-white divide-y divide-gray-200">
+                                        ${ordersHtml}
+                                    </tbody>
+                                </table>`
+                            }
+                        </div>
+                    </main>
+                </div>
+            `;
+        }
+
+        // 5.5. الشريط العلوي (Navbar)
+        function renderNavbar() {
+            const cartItemsCount = Object.values(state.cart).reduce((sum, item) => sum + item.quantity, 0);
+
+            return `
+                <header class="bg-white p-4 rounded-xl container-shadow flex justify-between items-center flex-wrap gap-3">
+                    <div class="flex items-center space-x-4 space-x-reverse">
+                        <h1 class="text-3xl font-extrabold text-blue-600">Snack Shop</h1>
+                        <span class="text-xs font-mono p-1 rounded bg-gray-100 text-gray-500">
+                            ${state.userId}
+                        </span>
+                    </div>
+
+                    <nav class="flex items-center space-x-4 space-x-reverse">
+                        <button 
+                            onclick="updateState({ view: 'shop' })"
+                            class="px-4 py-2 rounded-lg font-semibold transition ${state.view === 'shop' ? 'bg-blue-100 text-blue-800' : 'text-gray-600 hover:bg-gray-100'}"
+                        >
+                            المتجر
+                        </button>
+                        
+                        <button 
+                            onclick="updateState({ view: 'cart' })"
+                            class="relative px-4 py-2 rounded-lg font-semibold transition ${state.view === 'cart' ? 'bg-red-100 text-red-800' : 'text-gray-600 hover:bg-gray-100'}"
+                        >
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z"></path></svg> 
+                            ${cartItemsCount > 0 ? 
+                                `<span class="absolute top-0 right-0 transform translate-x-1/2 -translate-y-1/2 bg-red-600 text-white text-xs rounded-full h-5 w-5 flex items-center justify-center font-bold">
+                                    ${cartItemsCount}
+                                </span>` : ''
+                            }
+                        </button>
+                    </nav>
+                </header>
+            `;
+        }
+        
+        // 5.6. دوال الكابتشا و نافذة تسجيل دخول المدير (لم تتغير)
+        
+        // توليد سؤال كابتشا جديد
+        function generateAdminCaptcha() {
+            const num1 = Math.floor(Math.random() * 10) + 1; // رقم عشوائي بين 1 و 10
+            const num2 = Math.floor(Math.random() * 10) + 1; // رقم عشوائي بين 1 و 10
+            adminCaptcha = {
+                num1,
+                num2,
+                result: num1 + num2,
+                isCaptchaSolved: false
+            };
+            return adminCaptcha;
+        }
+
+        // التحقق من إجابة الكابتشا
+        function validateAdminCaptcha() {
+            const input = document.getElementById('captcha-input');
+            const errorMessage = document.getElementById('modal-error-message');
+            
+            if (parseInt(input.value) === adminCaptcha.result) {
+                adminCaptcha.isCaptchaSolved = true;
+                errorMessage.textContent = '✅ الإجابة صحيحة. أدخل كلمة المرور.';
+                errorMessage.className = 'text-green-500 text-sm font-semibold h-4';
+                
+                // إظهار حقل كلمة المرور وزر الدخول
+                document.getElementById('admin-password-group').classList.remove('hidden');
+                document.getElementById('captcha-group').classList.add('hidden');
+                document.getElementById('admin-password-input').focus();
+            } else {
+                errorMessage.textContent = 'التحقق غير صحيح. حاول مرة أخرى.';
+                errorMessage.className = 'text-red-500 text-sm font-semibold h-4';
+                // إعادة توليد سؤال جديد
+                generateAdminCaptcha();
+                renderAdminModal(true); // إعادة رسم المودال مع سؤال جديد
+            }
+        }
+
+        function renderAdminModal(keepOldCaptcha = false) {
+            const container = document.getElementById('admin-modal-container');
+            
+            // توليد سؤال جديد ما لم نكن نعيد الرسم بعد إدخال خاطئ للكلمة السرية
+            if (!keepOldCaptcha) {
+                generateAdminCaptcha();
+            }
+
+            const modalHtml = `
+                <div id="admin-login-modal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+                    <div class="bg-white rounded-xl shadow-2xl p-6 w-full max-w-sm space-y-4 text-center">
+                        <svg class="w-10 h-10 text-red-500 mx-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>
+                        <h3 class="text-xl font-bold text-gray-800">تسجيل دخول المدير</h3>
+                        <p id="modal-error-message" class="text-red-500 text-sm font-semibold h-4"></p>
+                        
+                        <form id="admin-login-form" class="space-y-4">
+                            
+                                                        <div id="captcha-group" class="${adminCaptcha.isCaptchaSolved ? 'hidden' : ''} space-y-3">
+                                <label for="captcha-input" class="block text-lg font-medium text-gray-700">
+                                    ما هو حاصل: <span class="text-red-600 font-extrabold text-2xl">${adminCaptcha.num1} + ${adminCaptcha.num2}</span> ؟
+                                </label>
+                                <input
+                                    type="number"
+                                    id="captcha-input"
+                                    placeholder="الإجابة"
+                                    class="w-full px-4 py-2 border border-gray-300 rounded-lg text-lg text-center focus:ring-blue-500 focus:border-blue-500"
+                                    required
+                                />
+                                <button
+                                    type="button"
+                                    onclick="validateAdminCaptcha()"
+                                    class="w-full px-4 py-2 rounded-lg text-white bg-blue-600 hover:bg-blue-700 transition flex items-center justify-center shadow-md font-semibold"
+                                >
+                                    تحقق
+                                </button>
+                            </div>
+
+                                                        <div id="admin-password-group" class="${adminCaptcha.isCaptchaSolved ? '' : 'hidden'} space-y-4">
+                                <input
+                                    type="password"
+                                    id="admin-password-input"
+                                    placeholder="كلمة المرور"
+                                    class="w-full px-4 py-2 border border-gray-300 rounded-lg text-lg text-center focus:ring-red-500 focus:border-red-500"
+                                    required
+                                />
+                                <div class="flex justify-end space-x-2 space-x-reverse">
+                                    <button
+                                        type="button"
+                                        onclick="closeAdminModal()"
+                                        class="px-4 py-2 rounded-lg text-gray-600 hover:bg-gray-100 transition"
+                                    >
+                                        إلغاء
+                                    </button>
+                                    <button
+                                        type="submit"
+                                        class="px-4 py-2 rounded-lg text-white bg-red-600 hover:bg-red-700 transition flex items-center justify-center shadow-md"
+                                    >
+                                        <svg class="w-5 h-5 ml-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1"></path></svg> دخول
+                                    </button>
+                                </div>
+                            </div>
+                        </form>
+
+                    </div>
+                </div>
+            `;
+            container.innerHTML = modalHtml;
+            container.style.display = 'block';
+
+            // إضافة معالج حدث الإرسال (Submit)
+            document.getElementById('admin-login-form').addEventListener('submit', (e) => {
+                e.preventDefault();
+                
+                // التحقق من أن الكابتشا قد تم حله بالفعل قبل محاولة تسجيل الدخول بكلمة المرور
+                if (!adminCaptcha.isCaptchaSolved) {
+                    document.getElementById('modal-error-message').textContent = 'يجب عليك حل اختبار الإنسانية أولاً!';
+                    return;
+                }
+
+                const password = document.getElementById('admin-password-input').value;
+                const errorMessage = document.getElementById('modal-error-message');
+                const result = handleAdminLogin(password);
+                
+                if (result) {
+                    errorMessage.textContent = result;
+                    errorMessage.className = 'text-red-500 text-sm font-semibold h-4';
+                } else {
+                    // إعادة تعيين حالة الكابتشا عند تسجيل الدخول بنجاح
+                    adminCaptcha.isCaptchaSolved = false;
+                }
+            });
+        }
+        
+        function openAdminModal() {
+            // إعادة تعيين الكابتشا عند فتح المودال
+            adminCaptcha.isCaptchaSolved = false;
+            renderAdminModal();
+        }
+
+        function closeAdminModal() {
+            // عند الإلغاء، نعيد تعيين الكابتشا أيضًا
+            adminCaptcha.isCaptchaSolved = false;
+            document.getElementById('admin-modal-container').style.display = 'none';
+            render(); 
+        }
+
+
+        // ====================================================================
+        // 6. دالة العرض الرئيسية (Main Render Function)
+        // ====================================================================
+
+        function render() {
+            const appContainer = document.getElementById('app');
+            let contentHtml = '';
+            let footerHtml = '';
+
+            if (state.isAdminMode) {
+                // وضع المدير لا يحتوي على شريط تنقل بالمعنى التقليدي
+                contentHtml = renderAdminDashboard();
+            } else {
+                // وضع العميل
+                const mainContent = state.view === 'shop' ? renderShopView() : renderCartView();
+                
+                contentHtml = `
+                    ${renderNavbar()}
+                    <main class="bg-white p-6 rounded-xl container-shadow min-h-[60vh] border-4 border-blue-100">
+                        ${mainContent}
+                    </main>
+                `;
+
+                // رابط وصول المدير
+                footerHtml = `
+                    <div class="mt-8 text-center">
+                        <button
+                            onclick="openAdminModal()"
+                            class="text-xs text-gray-400 hover:text-red-500 transition hover:underline"
+                        >
+                            وصول المدير (كلمة المرور: ${ADMIN_PASSWORD})
+                        </button>
+                    </div>
+                `;
+            }
+
+            appContainer.innerHTML = contentHtml + footerHtml;
+            
+            // تأكد من أن المودال غير مرئي عند إعادة الرسم في وضع العميل
+            if (!state.isAdminMode) {
+                 document.getElementById('admin-modal-container').style.display = 'none';
+            }
+        }
+
+        // بدء تشغيل التطبيق
+        window.onload = render;
+    </script>
+
+</body>
+</html>
